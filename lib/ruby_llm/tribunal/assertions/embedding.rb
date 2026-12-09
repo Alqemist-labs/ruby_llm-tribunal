@@ -64,14 +64,17 @@ module RubyLLM
             # Use RubyLLM embeddings
             model = opts[:embedding_model] || 'text-embedding-3-small'
 
-            embedding1 = RubyLLM.embed(text1, model:).vectors.first
-            embedding2 = RubyLLM.embed(text2, model:).vectors.first
-
-            # Compute cosine similarity
-            similarity = cosine_similarity(embedding1, embedding2)
+            similarity = cosine_similarity(embed(text1, model), embed(text2, model))
             [:ok, similarity]
           rescue StandardError => e
             [:error, e.message]
+          end
+
+          # RubyLLM returns a flat vector for a single text and a list of
+          # vectors for an array of texts.
+          def embed(text, model)
+            vectors = RubyLLM.embed(text, model:).vectors
+            vectors.first.is_a?(Array) ? vectors.first : vectors
           end
 
           def cosine_similarity(vec1, vec2)
