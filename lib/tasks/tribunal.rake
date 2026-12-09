@@ -26,8 +26,10 @@ namespace :tribunal do
     threshold = options[:threshold]
     strict = options[:strict] || false
     concurrency = options[:concurrency] || 1
+    repeat = options[:repeat] || 1
+    pass_rule = options[:pass_rule] || :all
 
-    aggregated = RubyLLM::Tribunal::Runner.run(files, provider:, concurrency:)
+    aggregated = RubyLLM::Tribunal::Runner.run(files, provider:, concurrency:, repeat:, pass_rule:)
 
     passed = RubyLLM::Tribunal::Runner.apply_gates(aggregated, threshold:, strict:)
 
@@ -69,26 +71,7 @@ namespace :tribunal do
   private
 
   def parse_options
-    options = {}
-    ARGV.each do |arg|
-      case arg
-      when /^--format=(.+)$/
-        options[:format] = Regexp.last_match(1)
-      when /^--output=(.+)$/
-        options[:output] = Regexp.last_match(1)
-      when /^--provider=(.+)$/
-        options[:provider] = Regexp.last_match(1)
-      when /^--threshold=(.+)$/
-        options[:threshold] = Regexp.last_match(1).to_f
-      when '--strict'
-        options[:strict] = true
-      when /^--concurrency=(.+)$/
-        options[:concurrency] = Regexp.last_match(1).to_i
-      when /^--files=(.+)$/
-        options[:files] = Regexp.last_match(1).split(',')
-      end
-    end
-    options
+    RubyLLM::Tribunal::CLIOptions.parse(ARGV)
   end
 
   def find_default_files

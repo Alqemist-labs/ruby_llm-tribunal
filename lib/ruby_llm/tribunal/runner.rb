@@ -17,9 +17,11 @@ module RubyLLM
         # @param files [Array<String>] Dataset paths (JSON or YAML)
         # @param provider [#call, Array(Module, Symbol), nil] Produces the output for a test case
         # @param concurrency [Integer] Number of threads (requires the parallel gem)
+        # @param repeat [Integer] Attempts per case (see Sampling)
+        # @param pass_rule [Symbol, Float] How attempts reduce to one result (see Sampling)
         # @param log [IO] Where loading messages are printed
         # @return [Hash] Results with :summary, :metrics and :cases
-        def run(files, provider: nil, concurrency: 1, log: $stdout)
+        def run(files, provider: nil, concurrency: 1, repeat: 1, pass_rule: :all, log: $stdout)
           start = now_ms
           cases = files.flat_map do |path|
             log.puts "Loading #{path}..."
@@ -27,7 +29,11 @@ module RubyLLM
           end
 
           results = map_cases(cases, concurrency) do |test_case, assertions|
-            run_case(test_case, assertions, provider:)
+            if repeat > 1
+              run_sampled(test_case, assertions, provider:, repeat:, pass_rule:)
+            else
+              run_case(test_case, assertions, provider:)
+            end
           end
 
           aggregate(results, now_ms - start)
@@ -47,6 +53,18 @@ module RubyLLM
           build_case(test_case, results, now_ms - start)
         rescue StandardError => e
           build_case(test_case, {}, now_ms - start, provider_error: e)
+        end
+
+        # Runs one test case several times and reduces the attempts with the
+        # pass rule. The provider is called again for every attempt.
+        #
+        # @return [Hash] A run_case result plus :attempts and :sample
+        def run_sampled(test_case, assertions, provider: nil, repeat: 1, pass_rule: :all)
+          rule = Sampling.normalize_pass_rule(pass_rule)
+          raise ArgumentError, "repeat must be a positive Integer, got #{repeat.inspect}" unless repeat.is_a?(Integer) && repeat.positive?
+
+          attempts = Array.new(repeat) { run_case(test_case, assertions, provider:) }
+          Sampling.reduce(attempts, rule)
         end
 
         # Builds the results hash from case results.

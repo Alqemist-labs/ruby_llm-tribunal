@@ -64,3 +64,7 @@ Gemspec/RequireMFA:
 
 Gemspec/OrderedDependencies:
   Enabled: false
+
+# Runner options are keyword arguments with defaults.
+Metrics/ParameterLists:
+  CountKeywordArgs: false
