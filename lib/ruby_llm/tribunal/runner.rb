@@ -176,10 +176,10 @@ module RubyLLM
             case status
             when :pass then nil
             when :fail then [type, details[:reason]]
-            else [type, "error: #{details}"]
+            else [type, "error: #{one_line(details)}"]
             end
           end
-          failures << [:provider, "error: #{provider_error.message}"] if provider_error
+          failures << [:provider, "error: #{one_line(provider_error.message)}"] if provider_error
 
           {
             input: test_case.input,
@@ -191,6 +191,10 @@ module RubyLLM
             execution_error: !provider_error.nil? || results.any? { |_type, (status, _)| status == :error },
             metadata: test_case.metadata
           }.compact
+        end
+
+        def one_line(message)
+          message.to_s.gsub(/\s+/, ' ').strip
         end
 
         def aggregate_metrics(cases)

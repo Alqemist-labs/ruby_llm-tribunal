@@ -32,13 +32,15 @@ module RubyLLM
                           .join("\n")
                           .then { |msg| escape_xml(msg) }
 
-            build_failure_xml(name, time, failure_msg)
+            build_failure_xml(name, time, failure_msg, test_case[:actual_output])
           end
 
-          def build_failure_xml(name, time, failure_msg)
+          def build_failure_xml(name, time, failure_msg, output = nil)
+            system_out = output ? "\n  <system-out>#{escape_xml(output)}</system-out>" : ''
+
             <<~XML.chomp
               <testcase name="#{name}" time="#{time}">
-                <failure message="Assertion failed">#{failure_msg}</failure>
+                <failure message="Assertion failed">#{failure_msg}</failure>#{system_out}
               </testcase>
             XML
           end
