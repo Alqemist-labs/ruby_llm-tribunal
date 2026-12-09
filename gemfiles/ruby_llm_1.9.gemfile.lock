@@ -1,7 +1,7 @@
 PATH
   remote: ..
   specs:
-    ruby_llm-tribunal (0.1.1)
+    ruby_llm-tribunal (0.2.0)
       ruby_llm (>= 1.9, < 3)
 
 GEM
@@ -180,7 +180,7 @@ CHECKSUMS
   ruby-progressbar (1.13.0) sha256=80fc9c47a9b640d6834e0dc7b3c94c9df37f08cb072b7761e4a71e22cff29b33
   ruby_llm (1.9.2) sha256=75485118414bf0e4160b657ff3dda0273ca1119a9573be76f07588673c054eee
   ruby_llm-schema (0.2.5) sha256=b08cd42e8de7100325e2e868672a56f1915eb23692bb808f51f214e41392104f
-  ruby_llm-tribunal (0.1.1)
+  ruby_llm-tribunal (0.2.0)
   timeout (0.6.1) sha256=78f57368a7e7bbadec56971f78a3f5ecbcfb59b7fcbb0a3ed6ddc08a5094accb
   unicode-display_width (3.3.0) sha256=4b7aa66a4b11db50f6f7e98411215cd0dd10eaecb665d36eec5bcacb3fa0b613
   unicode-emoji (4.3.0) sha256=11c02fa73290378c066bb0562cd4c87d8e1b706fbbe0059ca12746a4244de8ce
