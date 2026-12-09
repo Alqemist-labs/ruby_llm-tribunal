@@ -7,7 +7,7 @@ module RubyLLM
       #
       # Uses RubyLLM to get structured verdicts from the judge model.
       module Judge
-        DEFAULT_MODEL = 'anthropic:claude-3-5-haiku-latest'
+        DEFAULT_MODEL = 'anthropic:claude-haiku-4-5'
         DEFAULT_THRESHOLD = 0.8
 
         SYSTEM_PROMPT = <<~PROMPT
@@ -86,7 +86,7 @@ module RubyLLM
           end
 
           def call_ruby_llm(model, prompt, _opts)
-            # Parse model string (e.g., "anthropic:claude-3-5-haiku-latest")
+            # Parse model string (e.g., "anthropic:claude-haiku-4-5")
             _provider, model_name = parse_model(model)
 
             chat = RubyLLM.chat(model: model_name)

@@ -2,7 +2,7 @@ PATH
   remote: .
   specs:
     ruby_llm-tribunal (0.1.1)
-      ruby_llm (>= 1.0, < 3)
+      ruby_llm (>= 1.9, < 3)
 
 GEM
   remote: https://rubygems.org/
@@ -38,7 +38,6 @@ GEM
       rexml
     diff-lcs (1.6.2)
     drb (2.2.3)
-    event_stream_parser (1.0.0)
     faraday (2.14.0)
       faraday-net_http (>= 2.0, < 3.5)
       json
@@ -103,14 +102,14 @@ GEM
       parser (>= 3.3.7.2)
       prism (~> 1.7)
     ruby-progressbar (1.13.0)
-    ruby_llm (2.0.0)
+    ruby_llm (2.2.3)
       base64
-      event_stream_parser (~> 1)
-      faraday (>= 1.10.0)
+      faraday (>= 1.10.0, != 2.0.0)
       faraday-multipart (>= 1)
       faraday-net_http (>= 1)
       faraday-retry (>= 1)
-      json (< 3)
+      json (< 4)
+      logger
       marcel (>= 1.0, < 3)
       schematist (~> 1.1)
       zeitwerk (~> 2)

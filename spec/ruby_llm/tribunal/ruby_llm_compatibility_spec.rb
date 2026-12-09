@@ -19,6 +19,16 @@ RSpec.describe 'RubyLLM integration surface' do
     it 'returns a message exposing #content' do
       expect(RubyLLM::Message.public_method_defined?(:content)).to be true
     end
+
+    # A model the bundled registry no longer knows fails every judge assertion
+    # before any request is sent. This happened when Claude 3.5 Haiku was retired.
+    it 'knows the default judge model in the bundled registry' do
+      provider, model = RubyLLM::Tribunal::Configuration.new.default_model.split(':', 2)
+
+      expect(model).to eq(RubyLLM::Tribunal::Assertions::Judge::DEFAULT_MODEL.split(':', 2).last)
+      known = RubyLLM.models.all.any? { |info| info.id == model && info.provider.to_s == provider }
+      expect(known).to be(true), "#{provider}:#{model} is missing from the RubyLLM #{RubyLLM::VERSION} registry"
+    end
   end
 
   describe 'RubyLLM.embed, used by Assertions::Embedding' do
