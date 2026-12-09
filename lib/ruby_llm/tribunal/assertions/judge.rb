@@ -22,6 +22,18 @@ module RubyLLM
           Be objective and consistent in your evaluations.
         PROMPT
 
+        # JSON schema sent to the model when structured output is enabled.
+        VERDICT_SCHEMA = {
+          type: 'object',
+          properties: {
+            verdict: { type: 'string', enum: %w[yes no partial] },
+            reason: { type: 'string' },
+            score: { type: 'number' }
+          },
+          required: %w[verdict reason score],
+          additionalProperties: false
+        }.freeze
+
         class << self
           # Returns list of available judge assertion types.
           #
@@ -40,8 +52,9 @@ module RubyLLM
             judge_class = Tribunal::Judge.find(type)
             return [:error, "Unknown judge assertion: #{type}"] unless judge_class
 
-            # Validate test case
+            # Validate test case and options
             error = judge_class.validate(test_case) if judge_class.respond_to?(:validate)
+            error ||= judge_class.validate_options(opts) if judge_class.respond_to?(:validate_options)
             return [:error, error] if error
 
             run_judge(judge_class, test_case, opts)
@@ -54,7 +67,7 @@ module RubyLLM
             threshold = opts[:threshold] || Tribunal.configuration.default_threshold || DEFAULT_THRESHOLD
             prompt = judge_class.prompt(test_case, opts)
 
-            response = call_llm(model, prompt, opts)
+            response = call_llm(model, prompt, opts, judge_class)
 
             case response
             in [:ok, result]
@@ -71,31 +84,64 @@ module RubyLLM
             end
           end
 
-          def call_llm(model, prompt, opts)
-            # Allow injecting custom LLM for tests via opts[:llm]
-            return opts[:llm].call(model, build_messages(prompt), opts) if opts[:llm]
+          def call_llm(model, prompt, opts, judge_class)
+            schema = schema_for(judge_class, opts)
+            instructions = system_prompt(judge_class, schema)
 
-            call_ruby_llm(model, prompt, opts)
+            # Allow injecting custom LLM for tests via opts[:llm]
+            if opts[:llm]
+              llm_opts = schema ? opts.merge(schema:) : opts
+              return opts[:llm].call(model, build_messages(prompt, instructions), llm_opts)
+            end
+
+            call_ruby_llm(model, prompt, opts, instructions, schema)
           end
 
-          def build_messages(prompt)
+          def build_messages(prompt, instructions = SYSTEM_PROMPT)
             [
-              { role: 'system', content: SYSTEM_PROMPT },
+              { role: 'system', content: instructions },
               { role: 'user', content: prompt }
             ]
           end
 
-          def call_ruby_llm(model, prompt, _opts)
-            # Parse model string (e.g., "anthropic:claude-haiku-4-5")
-            _provider, model_name = parse_model(model)
+          # A judge class may declare its own output schema with .schema(opts).
+          # Built-in judges use VERDICT_SCHEMA when structured output is enabled.
+          def schema_for(judge_class, opts)
+            return judge_class.schema(opts) if judge_class.respond_to?(:schema)
 
-            chat = RubyLLM.chat(model: model_name)
+            structured = opts.fetch(:structured_output) { Tribunal.configuration.structured_output }
+            VERDICT_SCHEMA if structured
+          end
 
-            # Add system message
-            chat.with_instructions(SYSTEM_PROMPT)
+          def system_prompt(judge_class, schema)
+            return SYSTEM_PROMPT if schema.nil? || schema.equal?(VERDICT_SCHEMA)
 
-            # Get response
+            if judge_class.respond_to?(:evaluate_result)
+              <<~PROMPT
+                You are a precise evaluator of LLM outputs. Your task is to assess outputs
+                based on specific criteria.
+
+                Always respond with valid JSON that matches the requested schema.
+
+                Be objective and consistent in your evaluations.
+              PROMPT
+            else
+              SYSTEM_PROMPT.sub(
+                "Be objective and consistent in your evaluations.\n",
+                "Also include any other fields the requested schema defines.\n\n" \
+                "Be objective and consistent in your evaluations.\n"
+              )
+            end
+          end
+
+          def call_ruby_llm(model, prompt, opts, instructions, schema)
+            chat = RubyLLM.chat(**chat_options(model, opts))
+            chat.with_instructions(instructions)
+            chat.with_schema(schema) if schema
+
             response = chat.ask(prompt)
+            return [:ok, structured_content(response)] if schema
+
             content = response.content
 
             # Parse JSON response
@@ -122,6 +168,26 @@ module RubyLLM
             else
               [nil, model_string]
             end
+          end
+
+          # Builds the RubyLLM.chat arguments from a "provider:model" string.
+          # The prefix is passed as provider: only when RubyLLM knows it, so
+          # prefixes that were ignored before (like "google:") keep working.
+          def chat_options(model, opts)
+            provider, model_name = parse_model(model)
+            options = { model: model_name }
+            options[:provider] = provider.to_sym if provider && RubyLLM::Provider.resolve(provider)
+            options[:assume_model_exists] = true if opts[:assume_model_exists] && options[:provider]
+            options
+          end
+
+          # RubyLLM 2 returns the JSON text in #content and the Hash in #parsed.
+          # RubyLLM 1.x puts the Hash directly in #content.
+          def structured_content(response)
+            return response.parsed if response.respond_to?(:parsed)
+
+            content = response.content
+            content.is_a?(String) ? JSON.parse(content) : content
           end
 
           def interpret_response(response, threshold, negative_metric)

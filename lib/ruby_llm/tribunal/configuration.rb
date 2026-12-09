@@ -27,11 +27,18 @@ module RubyLLM
       # @return [Array<Class>]
       attr_accessor :custom_judges
 
+      # Ask the judge model for structured output (RubyLLM with_schema)
+      # instead of parsing JSON from its text. Off by default because not
+      # every model supports it.
+      # @return [Boolean]
+      attr_accessor :structured_output
+
       def initialize
         @default_model = 'anthropic:claude-haiku-4-5'
         @default_threshold = 0.8
         @verbose = false
         @custom_judges = []
+        @structured_output = false
       end
     end
   end
