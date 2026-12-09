@@ -10,8 +10,13 @@ jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        ruby-version: ['3.2', '3.3']
+        ruby-version: ['3.2', '3.3', '3.4']
+        # Gemfile resolves the latest RubyLLM 2.x; the other gemfile pins the oldest supported release.
+        gemfile: ['Gemfile', 'gemfiles/ruby_llm_1.9.gemfile']
+    env:
+      BUNDLE_GEMFILE: ${{ github.workspace }}/${{ matrix.gemfile }}
 
     steps:
       - uses: actions/checkout@v4
