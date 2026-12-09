@@ -25,6 +25,9 @@ Naming/MethodParameterName:
 # Relax metrics for this project
 Metrics/ModuleLength:
   Max: 200
+  Exclude:
+    # One short method per assertion helper
+    - 'lib/ruby_llm/tribunal/eval_helpers.rb'
 
 Metrics/MethodLength:
   Max: 25

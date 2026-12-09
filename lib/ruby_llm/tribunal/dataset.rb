@@ -73,8 +73,9 @@ module RubyLLM
           TestCase.new(item)
         end
 
+        # Assertions live under "expected", or under "assertions" as in the README.
         def extract_assertions(item)
-          expected = item['expected'] || item[:expected] || {}
+          expected = item['expected'] || item[:expected] || item['assertions'] || item[:assertions] || {}
           normalize_assertions(expected)
         end
 
@@ -85,19 +86,19 @@ module RubyLLM
               [normalize_type(type), normalize_opts(opts)]
             end
           when Array
-            expected.map do |item|
+            expected.flat_map do |item|
               case item
               when Symbol, String
-                [normalize_type(item), {}]
+                [[normalize_type(item), {}]]
               when Array
                 type, opts = item
-                [normalize_type(type), normalize_opts(opts)]
+                [[normalize_type(type), normalize_opts(opts)]]
               when Hash
                 item.map { |t, o| [normalize_type(t), normalize_opts(o)] }
               else
                 raise ArgumentError, "Invalid assertion format: #{item.inspect}"
               end
-            end.flatten(1)
+            end
           else
             []
           end

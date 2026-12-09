@@ -27,6 +27,10 @@ module RubyLLM
       # @return [Array<Class>]
       attr_accessor :custom_judges
 
+      # Default embedding model for the similar assertion
+      # @return [String]
+      attr_accessor :embedding_model
+
       # Ask the judge model for structured output (RubyLLM with_schema)
       # instead of parsing JSON from its text. Off by default because not
       # every model supports it.
@@ -39,6 +43,7 @@ module RubyLLM
         @verbose = false
         @custom_judges = []
         @structured_output = false
+        @embedding_model = 'text-embedding-3-small'
       end
     end
   end

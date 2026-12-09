@@ -231,6 +231,14 @@ module RubyLLM
         handle_result(result, 'similar')
       end
 
+      # Assert with any judge, built-in or registered with Tribunal.register_judge
+      def assert_judge(name, output, opts = {})
+        test_case = build_test_case(output, opts)
+        result = Assertions.evaluate(name.to_sym, test_case, opts)
+        print_verbose(name, result, opts)
+        handle_result(result, name.to_s)
+      end
+
       # Repeated evaluation
 
       # Runs assertions on the output of the block, several times if needed,

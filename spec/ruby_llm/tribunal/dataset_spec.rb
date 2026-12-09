@@ -81,5 +81,29 @@ RSpec.describe RubyLLM::Tribunal::Dataset do
       expect(test_case.input).to eq('What is the return policy?')
       expect(assertions).to include([:contains, { value: ['30 days'] }])
     end
+
+    it 'reads assertions written as a list of [type, options] pairs under "assertions"' do
+      path = File.join(Dir.mktmpdir, 'pairs.json')
+      File.write(path, JSON.generate([{ input: 'Q', assertions: [['contains', { value: '30 days' }], ['relevant', {}]] }]))
+
+      _test_case, assertions = described_class.load_with_assertions(path).first
+
+      expect(assertions).to eq([[:contains, { value: '30 days' }], [:relevant, {}]])
+    end
+
+    it 'reads a list mixing hashes and bare names' do
+      path = File.join(Dir.mktmpdir, 'mixed.yaml')
+      File.write(path, <<~YAML)
+        - input: Q
+          expected:
+            - contains: 30 days
+            - is_json
+            - [regex, { value: '\\d+' }]
+      YAML
+
+      _test_case, assertions = described_class.load_with_assertions(path).first
+
+      expect(assertions).to eq([[:contains, { value: '30 days' }], [:is_json, {}], [:regex, { value: '\\d+' }]])
+    end
   end
 end

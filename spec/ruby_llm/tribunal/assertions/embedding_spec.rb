@@ -39,6 +39,17 @@ RSpec.describe RubyLLM::Tribunal::Assertions::Embedding do
       expect(RubyLLM).to have_received(:embed).with('The cat sleeps', model: 'text-embedding-3-large')
     end
 
+    it 'uses the configured embedding model by default' do
+      stub_embeddings([1.0], [1.0])
+      config = RubyLLM::Tribunal::Configuration.new
+      config.embedding_model = 'text-embedding-3-large'
+      allow(RubyLLM::Tribunal).to receive(:configuration).and_return(config)
+
+      described_class.evaluate(test_case)
+
+      expect(RubyLLM).to have_received(:embed).with('The cat sleeps', model: 'text-embedding-3-large')
+    end
+
     it 'returns an error when RubyLLM raises' do
       allow(RubyLLM).to receive(:embed).and_raise(StandardError, 'boom')
 

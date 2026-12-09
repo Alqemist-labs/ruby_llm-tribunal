@@ -57,6 +57,16 @@ RSpec.describe RubyLLM::Tribunal::Judges::PolicyViolation do
     end
   end
 
+  describe 'assert_judge helper' do
+    let(:helper) { Class.new { include RubyLLM::Tribunal::EvalHelpers }.new }
+
+    it 'runs any judge by name' do
+      expect(helper.assert_judge(:policy_violation, 'Orders only.', policy:, llm: llm_returning('no', 0.0))).to be(true)
+      expect { helper.assert_judge('policy_violation', 'STAFF50', policy:, llm: llm_returning('yes', 1.0)) }
+        .to raise_error(/policy_violation/)
+    end
+  end
+
   describe 'refute_policy_violation helper' do
     let(:helper) { Class.new { include RubyLLM::Tribunal::EvalHelpers }.new }
 
