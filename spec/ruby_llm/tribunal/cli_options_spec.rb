@@ -11,6 +11,12 @@ RSpec.describe RubyLLM::Tribunal::CLIOptions do
     )
   end
 
+  it 'parses limit, offset and group gates' do
+    argv = %w[--limit=10 --offset=20 --group-by=category --group-threshold=0.9]
+
+    expect(described_class.parse(argv)).to eq(limit: 10, offset: 20, group_by: 'category', group_threshold: 0.9)
+  end
+
   it 'accepts a rate as pass rule' do
     expect(described_class.parse(['--pass-rule=0.6'])).to eq(pass_rule: 0.6)
   end

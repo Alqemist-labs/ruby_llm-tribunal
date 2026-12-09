@@ -12,7 +12,11 @@ module RubyLLM
         'concurrency' => :to_i.to_proc,
         'files' => ->(value) { value.split(',') },
         'repeat' => ->(value) { Integer(value) },
-        'pass-rule' => ->(value) { Sampling.normalize_pass_rule(value) }
+        'pass-rule' => ->(value) { Sampling.normalize_pass_rule(value) },
+        'limit' => ->(value) { Integer(value) },
+        'offset' => ->(value) { Integer(value) },
+        'group-by' => :itself.to_proc,
+        'group-threshold' => :to_f.to_proc
       }.freeze
 
       # @param argv [Array<String>]

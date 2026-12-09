@@ -26,12 +26,13 @@ namespace :tribunal do
     threshold = options[:threshold]
     strict = options[:strict] || false
     concurrency = options[:concurrency] || 1
-    repeat = options[:repeat] || 1
-    pass_rule = options[:pass_rule] || :all
 
-    aggregated = RubyLLM::Tribunal::Runner.run(files, provider:, concurrency:, repeat:, pass_rule:)
-
-    passed = RubyLLM::Tribunal::Runner.apply_gates(aggregated, threshold:, strict:)
+    aggregated = RubyLLM::Tribunal::Runner.run(
+      files, provider:, concurrency:, **options.slice(:repeat, :pass_rule, :offset, :limit)
+    )
+    passed = RubyLLM::Tribunal::Runner.apply_gates(
+      aggregated, threshold:, strict:, **options.slice(:group_by, :group_threshold)
+    )
 
     formatted = RubyLLM::Tribunal::Reporter.format(aggregated, format)
 

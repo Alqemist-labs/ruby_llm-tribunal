@@ -103,6 +103,41 @@ RSpec.describe RubyLLM::Tribunal::Runner do
     end
   end
 
+  describe '.apply_gates with group_by' do
+    def case_result(category, status)
+      { input: "#{category} #{status}", status:, metadata: { 'category' => category } }
+    end
+
+    let(:results) do
+      cases = [case_result('returns', :passed), case_result('returns', :passed),
+               case_result('shipping', :passed), case_result('shipping', :failed)]
+      { summary: { total: 4, passed: 3, failed: 1, errors: 0, pass_rate: 0.75 }, cases: }
+    end
+
+    it 'reports pass rates per group without a group threshold' do
+      expect(described_class.apply_gates(results, group_by: 'category')).to be(true)
+      expect(results[:groups]).to eq(
+        'returns' => { total: 2, passed: 2, pass_rate: 1.0 },
+        'shipping' => { total: 2, passed: 1, pass_rate: 0.5 }
+      )
+    end
+
+    it 'fails when one group is below the group threshold' do
+      passed = described_class.apply_gates(results, threshold: 0.7, group_by: :category, group_threshold: 0.8)
+
+      expect(passed).to be(false)
+      expect(results[:groups]['shipping'][:gate_passed]).to be(false)
+      expect(results[:summary]).to include(group_by: :category, group_threshold: 0.8, threshold_passed: false)
+    end
+
+    it 'raises when a case has no value for the field' do
+      results[:cases] << { input: 'orphan', status: :passed }
+
+      expect { described_class.apply_gates(results, group_by: 'category') }
+        .to raise_error(ArgumentError, /"orphan" has no metadata "category"/)
+    end
+  end
+
   describe '.run' do
     it 'loads every file and aggregates the cases' do
       Dir.mktmpdir do |dir|
@@ -118,6 +153,31 @@ RSpec.describe RubyLLM::Tribunal::Runner do
         expect(io.string).to eq("Loading #{path}...\n")
         expect(results[:summary]).to include(total: 2, passed: 1, failed: 1, errors: 0)
         expect(results[:metrics]).to eq(contains: { passed: 1, total: 2 })
+      end
+    end
+
+    it 'applies offset then limit across files' do
+      Dir.mktmpdir do |dir|
+        paths = %w[a b].map do |name|
+          File.join(dir, "#{name}.json").tap do |path|
+            File.write(path, JSON.generate(%w[1 2].map { |n| { input: "#{name}#{n}", actual_output: 'x', expected: { contains: 'x' } } }))
+          end
+        end
+
+        results = described_class.run(paths, offset: 1, limit: 2, log: StringIO.new)
+
+        expect(results[:cases].map { |c| c[:input] }).to eq(%w[a2 b1])
+      end
+    end
+
+    it 'keeps the case metadata in the results' do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, 'cases.json')
+        File.write(path, JSON.generate([{ input: 'A', actual_output: 'x', metadata: { category: 'returns' }, expected: { contains: 'x' } }]))
+
+        results = described_class.run([path], log: StringIO.new)
+
+        expect(results[:cases].first[:metadata]).to eq('category' => 'returns')
       end
     end
   end

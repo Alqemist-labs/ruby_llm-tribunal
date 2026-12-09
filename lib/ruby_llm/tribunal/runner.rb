@@ -19,14 +19,18 @@ module RubyLLM
         # @param concurrency [Integer] Number of threads (requires the parallel gem)
         # @param repeat [Integer] Attempts per case (see Sampling)
         # @param pass_rule [Symbol, Float] How attempts reduce to one result (see Sampling)
+        # @param offset [Integer] Skip this many cases (across all files, in order)
+        # @param limit [Integer, nil] Run at most this many cases
         # @param log [IO] Where loading messages are printed
         # @return [Hash] Results with :summary, :metrics and :cases
-        def run(files, provider: nil, concurrency: 1, repeat: 1, pass_rule: :all, log: $stdout)
+        def run(files, provider: nil, concurrency: 1, repeat: 1, pass_rule: :all, offset: 0, limit: nil, log: $stdout)
           start = now_ms
           cases = files.flat_map do |path|
             log.puts "Loading #{path}..."
             Dataset.load_with_assertions(path)
           end
+          cases = cases.drop(offset)
+          cases = cases.first(limit) if limit
 
           results = map_cases(cases, concurrency) do |test_case, assertions|
             if repeat > 1
@@ -95,11 +99,18 @@ module RubyLLM
         # Without a threshold or strict mode, quality failures are report-only.
         # Errors from a judge or the provider always fail the run.
         #
+        # With group_by, cases are grouped by that metadata field and the
+        # results gain a :groups entry. With group_threshold as well, every
+        # group must reach that pass rate.
+        #
         # @param results [Hash] Results of run or aggregate
         # @param threshold [Float, nil] Minimum pass rate
         # @param strict [Boolean] Fail on any failed case
+        # @param group_by [String, Symbol, nil] Metadata field to group cases by
+        # @param group_threshold [Float, nil] Minimum pass rate in each group
         # @return [Boolean]
-        def apply_gates(results, threshold: nil, strict: false)
+        # @raise [ArgumentError] when a case has no value for group_by
+        def apply_gates(results, threshold: nil, strict: false, group_by: nil, group_threshold: nil)
           summary = results[:summary]
           passed = if strict
                      summary[:failed].zero?
@@ -110,11 +121,34 @@ module RubyLLM
                    end
           passed &&= summary[:errors].to_i.zero?
 
+          if group_by
+            results[:groups] = group_results(results[:cases], group_by, group_threshold)
+            passed &&= results[:groups].values.all? { |group| group[:gate_passed] != false }
+            summary.merge!(group_by:, group_threshold:)
+          end
+
           summary.merge!(threshold_passed: passed, threshold:, strict:)
           passed
         end
 
         private
+
+        def group_results(cases, field, threshold)
+          cases.group_by { |c| group_value(c, field) }.transform_values do |group|
+            passed = group.count { |c| c[:status] == :passed }
+            rate = passed.to_f / group.length
+            stats = { total: group.length, passed:, pass_rate: rate }
+            threshold ? stats.merge(gate_passed: rate >= threshold) : stats
+          end
+        end
+
+        def group_value(test_case, field)
+          metadata = test_case[:metadata] || {}
+          value = metadata[field.to_s] || metadata[field.to_sym]
+          return value.to_s unless value.nil?
+
+          raise ArgumentError, "Case #{test_case[:input].inspect} has no metadata #{field.to_s.inspect} to group by"
+        end
 
         def map_cases(cases, concurrency, &)
           return cases.map(&) if concurrency <= 1
@@ -154,8 +188,9 @@ module RubyLLM
             failures:,
             results:,
             duration_ms:,
-            execution_error: !provider_error.nil? || results.any? { |_type, (status, _)| status == :error }
-          }
+            execution_error: !provider_error.nil? || results.any? { |_type, (status, _)| status == :error },
+            metadata: test_case.metadata
+          }.compact
         end
 
         def aggregate_metrics(cases)
