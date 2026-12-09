@@ -70,7 +70,7 @@ module RubyLLM
           results.all? { |_type, result| result.first == :pass }
         end
 
-        # Returns list of available assertion types based on loaded dependencies.
+        # Returns the list of available assertion types.
         #
         # @return [Array<Symbol>] Available assertion types
         def available

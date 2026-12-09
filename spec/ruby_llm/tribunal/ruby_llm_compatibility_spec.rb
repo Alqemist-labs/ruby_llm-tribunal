@@ -13,7 +13,14 @@ RSpec.describe 'RubyLLM integration surface' do
 
     it 'returns a chat exposing the methods the judge calls' do
       expect(RubyLLM::Chat.public_method_defined?(:with_instructions)).to be true
+      expect(RubyLLM::Chat.public_method_defined?(:with_schema)).to be true
       expect(RubyLLM::Chat.public_method_defined?(:ask)).to be true
+    end
+
+    it 'resolves the provider prefixes the judge forwards' do
+      expect(RubyLLM::Provider.resolve(:anthropic)).not_to be_nil
+      expect(RubyLLM::Provider.resolve(:openai)).not_to be_nil
+      expect(RubyLLM::Provider.resolve(:not_a_provider)).to be_nil
     end
 
     it 'returns a message exposing #content' do

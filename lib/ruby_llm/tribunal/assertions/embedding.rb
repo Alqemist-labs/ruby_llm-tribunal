@@ -62,7 +62,7 @@ module RubyLLM
 
           def default_similarity(text1, text2, opts)
             # Use RubyLLM embeddings
-            model = opts[:embedding_model] || Tribunal.configuration.embedding_model || 'text-embedding-3-small'
+            model = opts[:embedding_model] || Tribunal.configuration.embedding_model
 
             similarity = cosine_similarity(embed(text1, model), embed(text2, model))
             [:ok, similarity]

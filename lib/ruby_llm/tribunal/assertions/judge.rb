@@ -10,16 +10,21 @@ module RubyLLM
         DEFAULT_MODEL = 'anthropic:claude-haiku-4-5'
         DEFAULT_THRESHOLD = 0.8
 
-        SYSTEM_PROMPT = <<~PROMPT
-          You are a precise evaluator of LLM outputs. Your task is to assess outputs
-          based on specific criteria and provide structured verdicts.
-
+        VERDICT_FORMAT = <<~TEXT
           Always respond with valid JSON containing:
           - verdict: "yes", "no", or "partial"
           - reason: A brief explanation
           - score: A float from 0.0 to 1.0
+        TEXT
+        CLOSING = 'Be objective and consistent in your evaluations.'
+        private_constant :VERDICT_FORMAT, :CLOSING
 
-          Be objective and consistent in your evaluations.
+        SYSTEM_PROMPT = <<~PROMPT.freeze
+          You are a precise evaluator of LLM outputs. Your task is to assess outputs
+          based on specific criteria and provide structured verdicts.
+
+          #{VERDICT_FORMAT}
+          #{CLOSING}
         PROMPT
 
         # JSON schema sent to the model when structured output is enabled.
@@ -97,7 +102,7 @@ module RubyLLM
             call_ruby_llm(model, prompt, opts, instructions, schema)
           end
 
-          def build_messages(prompt, instructions = SYSTEM_PROMPT)
+          def build_messages(prompt, instructions)
             [
               { role: 'system', content: instructions },
               { role: 'user', content: prompt }
@@ -107,7 +112,8 @@ module RubyLLM
           # A judge class may declare its own output schema with .schema(opts).
           # Built-in judges use VERDICT_SCHEMA when structured output is enabled.
           def schema_for(judge_class, opts)
-            return judge_class.schema(opts) if judge_class.respond_to?(:schema)
+            custom = judge_class.schema(opts) if judge_class.respond_to?(:schema)
+            return custom if custom
 
             structured = opts.fetch(:structured_output) { Tribunal.configuration.structured_output }
             VERDICT_SCHEMA if structured
@@ -116,22 +122,19 @@ module RubyLLM
           def system_prompt(judge_class, schema)
             return SYSTEM_PROMPT if schema.nil? || schema.equal?(VERDICT_SCHEMA)
 
-            if judge_class.respond_to?(:evaluate_result)
-              <<~PROMPT
-                You are a precise evaluator of LLM outputs. Your task is to assess outputs
-                based on specific criteria.
+            format = if judge_class.respond_to?(:evaluate_result)
+                       "Always respond with valid JSON that matches the requested schema.\n"
+                     else
+                       "#{VERDICT_FORMAT}Also include any other fields the requested schema defines.\n"
+                     end
 
-                Always respond with valid JSON that matches the requested schema.
+            <<~PROMPT
+              You are a precise evaluator of LLM outputs. Your task is to assess outputs
+              based on specific criteria.
 
-                Be objective and consistent in your evaluations.
-              PROMPT
-            else
-              SYSTEM_PROMPT.sub(
-                "Be objective and consistent in your evaluations.\n",
-                "Also include any other fields the requested schema defines.\n\n" \
-                "Be objective and consistent in your evaluations.\n"
-              )
-            end
+              #{format}
+              #{CLOSING}
+            PROMPT
           end
 
           def call_ruby_llm(model, prompt, opts, instructions, schema)
@@ -139,27 +142,32 @@ module RubyLLM
             chat.with_instructions(instructions)
             chat.with_schema(schema) if schema
 
-            response = chat.ask(prompt)
-            return [:ok, structured_content(response)] if schema
-
-            content = response.content
-
-            # Parse JSON response
-            parsed = JSON.parse(content)
-            [:ok, parsed]
-          rescue JSON::ParserError => e
-            # Try to extract JSON from response
-            if (match = content&.match(/\{[\s\S]*\}/))
-              begin
-                parsed = JSON.parse(match[0])
-                return [:ok, parsed]
-              rescue JSON::ParserError
-                # Fall through to error
-              end
-            end
-            [:error, "Failed to parse LLM response as JSON: #{e.message}"]
+            # With a schema, RubyLLM 1.x returns a Hash in #content and 2.x the
+            # JSON text. Providers that ignore the schema return plain text.
+            parse_judge_response(chat.ask(prompt).content)
           rescue StandardError => e
             [:error, e.message]
+          end
+
+          def parse_judge_response(content)
+            return [:ok, content] if content.is_a?(Hash)
+
+            text = content.to_s
+            return [:error, 'Judge model returned an empty response'] if text.strip.empty?
+
+            parsed = parse_json_object(text)
+            parsed ? [:ok, parsed] : [:error, "Failed to parse LLM response as JSON: #{text[0, 200]}"]
+          end
+
+          # Parses the whole text, then the first {...} block in it.
+          def parse_json_object(text)
+            [text, text[/\{[\s\S]*\}/]].compact.each do |candidate|
+              parsed = JSON.parse(candidate)
+              return parsed if parsed.is_a?(Hash)
+            rescue JSON::ParserError
+              next
+            end
+            nil
           end
 
           def parse_model(model_string)
@@ -179,15 +187,6 @@ module RubyLLM
             options[:provider] = provider.to_sym if provider && RubyLLM::Provider.resolve(provider)
             options[:assume_model_exists] = true if opts[:assume_model_exists] && options[:provider]
             options
-          end
-
-          # RubyLLM 2 returns the JSON text in #content and the Hash in #parsed.
-          # RubyLLM 1.x puts the Hash directly in #content.
-          def structured_content(response)
-            return response.parsed if response.respond_to?(:parsed)
-
-            content = response.content
-            content.is_a?(String) ? JSON.parse(content) : content
           end
 
           def interpret_response(response, threshold, negative_metric)

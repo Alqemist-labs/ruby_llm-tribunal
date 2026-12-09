@@ -53,7 +53,7 @@ RSpec.describe RubyLLM::Tribunal::Assertions::Judge do
   end
 
   describe 'structured output' do
-    it 'sends the verdict schema and reads #parsed (RubyLLM 2)' do
+    it 'sends the verdict schema and parses the JSON content (RubyLLM 2)' do
       stub_chat(double('message', content: verdict.to_json, parsed: verdict))
 
       result = described_class.evaluate(:faithful, test_case, structured_output: true)
@@ -91,18 +91,31 @@ RSpec.describe RubyLLM::Tribunal::Assertions::Judge do
       RubyLLM.config.anthropic_api_key = previous
     end
 
-    # RubyLLM 2 resolves the alias to the dated id before sending it.
-    it 'sends the request to Anthropic with the default judge model' do
+    let(:anthropic_request) do
       body = {
         id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-haiku-4-5',
         content: [{ type: 'text', text: verdict.to_json }],
         stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 5 }
       }
-      request = stub_request(:post, 'https://api.anthropic.com/v1/messages')
-                .with { |req| JSON.parse(req.body)['model'].start_with?('claude-haiku-4-5') }
-                .to_return(status: 200, body: body.to_json, headers: { 'Content-Type' => 'application/json' })
+      # RubyLLM 2 resolves the alias to the dated id before sending it.
+      stub_request(:post, 'https://api.anthropic.com/v1/messages')
+        .with { |req| JSON.parse(req.body)['model'].start_with?('claude-haiku-4-5') }
+        .to_return(status: 200, body: body.to_json, headers: { 'Content-Type' => 'application/json' })
+    end
+
+    it 'sends the request to Anthropic with the default judge model' do
+      request = anthropic_request
 
       result = described_class.evaluate(:faithful, test_case, {})
+
+      expect(request).to have_been_requested
+      expect(result.first).to eq(:pass)
+    end
+
+    it 'reads the verdict with structured output enabled' do
+      request = anthropic_request
+
+      result = described_class.evaluate(:faithful, test_case, structured_output: true)
 
       expect(request).to have_been_requested
       expect(result.first).to eq(:pass)
