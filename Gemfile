@@ -11,6 +11,3 @@ group :development, :test do
   gem 'vcr', '~> 6.0'
   gem 'webmock', '~> 3.0'
 end
-
-# Optional: for embedding similarity
-gem 'neighbor', '~> 0.6', require: false
