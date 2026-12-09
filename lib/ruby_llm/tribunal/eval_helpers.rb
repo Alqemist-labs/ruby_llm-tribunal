@@ -247,6 +247,7 @@ module RubyLLM
       # The block receives the test case and returns the output to evaluate.
       # It is called again for every attempt. Without a block, pass
       # actual_output: and the same output is judged on every attempt.
+      # A missing output fails the assertion.
       #
       # @example
       #   assert_eval(assertions: { faithful: { threshold: 0.8 } }, input: question, context: docs,
@@ -260,9 +261,12 @@ module RubyLLM
       # @param attrs [Hash] Test case attributes (input:, context:, expected:, actual_output:, ...)
       # @return [Hash] The reduced result (see Tribunal.sample)
       def assert_eval(assertions:, repeat: 1, pass_rule: :all, **attrs, &block)
-        attrs[:expected_output] ||= attrs.delete(:expected) if attrs.key?(:expected)
-        attrs[:input] ||= attrs.delete(:query) if attrs.key?(:query)
-        result = Runner.run_sampled(TestCase.new(attrs), assertions, provider: block, repeat:, pass_rule:)
+        expected = attrs.delete(:expected)
+        query = attrs.delete(:query)
+        attrs[:expected_output] ||= expected
+        attrs[:input] ||= query
+        result = Runner.run_sampled(TestCase.new(attrs), assertions, provider: block, repeat:, pass_rule:,
+                                                                     require_output: true)
         return result if result[:status] == :passed
 
         fail_assertion(sampled_failure_message(result))

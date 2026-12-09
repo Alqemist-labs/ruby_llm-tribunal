@@ -28,6 +28,13 @@ RSpec.describe 'Repeated evaluation' do
       expect(result[:sample]).to include(repeat: 2, passed: 2)
     end
 
+    it 'fails when the block returns no output' do
+      result = RubyLLM::Tribunal.sample(test_case, assertions, repeat: 2) { nil }
+
+      expect(result).to include(status: :failed, execution_error: true)
+      expect(result[:sample]).to include(errors: 2)
+    end
+
     it 'rejects a repeat that is not a positive Integer' do
       expect { RubyLLM::Tribunal.sample(test_case, assertions, repeat: 0) }.to raise_error(ArgumentError, /repeat/)
     end
@@ -69,10 +76,27 @@ RSpec.describe 'Repeated evaluation' do
     end
 
     it 'maps expected: to expected_output like the other helpers' do
-      equals = { equals: { value: 'yes' } }
-      result = helper.assert_eval(assertions: equals, actual_output: 'yes', expected: 'yes')
+      prompts = []
+      llm = lambda { |_model, messages, _opts|
+        prompts << messages.last[:content]
+        [:ok, { 'verdict' => 'yes', 'reason' => 'Same answer.', 'score' => 1.0 }]
+      }
 
-      expect(result[:status]).to eq(:passed)
+      helper.assert_eval(assertions: { correctness: { llm: } }, actual_output: 'Within 30 days.',
+                         expected: 'Thirty days.')
+
+      expect(prompts.first).to include('Thirty days.')
+    end
+
+    it 'maps query: to input' do
+      result = helper.assert_eval(assertions:, query: 'Return policy?', actual_output: 'Within 30 days.')
+
+      expect(result[:input]).to eq('Return policy?')
+    end
+
+    it 'fails when there is no output to evaluate' do
+      expect { helper.assert_eval(assertions:, input: 'Return policy?') }
+        .to raise_error(/no output to evaluate/)
     end
   end
 end

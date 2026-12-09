@@ -28,7 +28,7 @@ namespace :tribunal do
     concurrency = options[:concurrency] || 1
 
     aggregated = RubyLLM::Tribunal::Runner.run(
-      files, provider:, concurrency:, **options.slice(:repeat, :pass_rule, :offset, :limit)
+      files, provider:, concurrency:, **options.slice(:repeat, :pass_rule, :offset, :limit, :group_by)
     )
     passed = RubyLLM::Tribunal::Runner.apply_gates(
       aggregated, threshold:, strict:, **options.slice(:group_by, :group_threshold)

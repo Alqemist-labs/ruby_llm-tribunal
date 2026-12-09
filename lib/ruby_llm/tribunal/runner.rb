@@ -21,9 +21,13 @@ module RubyLLM
         # @param pass_rule [Symbol, Float] How attempts reduce to one result (see Sampling)
         # @param offset [Integer] Skip this many cases (across all files, in order)
         # @param limit [Integer, nil] Run at most this many cases
+        # @param group_by [String, Symbol, nil] Checks before any call that every case has this metadata field
         # @param log [IO] Where loading messages are printed
         # @return [Hash] Results with :summary, :metrics and :cases
-        def run(files, provider: nil, concurrency: 1, repeat: 1, pass_rule: :all, offset: 0, limit: nil, log: $stdout)
+        # @raise [ArgumentError] for invalid options or a case missing the group_by field
+        def run(files, provider: nil, concurrency: 1, repeat: 1, pass_rule: :all, offset: 0, limit: nil,
+                group_by: nil, log: $stdout)
+          validate_run_options!(repeat, pass_rule, offset, limit)
           start = now_ms
           cases = files.flat_map do |path|
             log.puts "Loading #{path}..."
@@ -31,6 +35,7 @@ module RubyLLM
           end
           cases = cases.drop(offset)
           cases = cases.first(limit) if limit
+          cases.map(&:first).each { |tc| group_value(tc.metadata, tc.input, group_by) } if group_by
 
           results = map_cases(cases, concurrency) do |test_case, assertions|
             if repeat > 1
@@ -46,29 +51,40 @@ module RubyLLM
         # Runs one test case: gets the output from the provider when given,
         # then evaluates the assertions.
         #
-        # A case fails when an assertion fails, returns an error, or when the
-        # provider raises. Errors set :execution_error to true.
+        # A case fails when an assertion fails or returns an error, or when
+        # the provider or the assertions raise. Errors set :execution_error.
+        #
+        # A case without output is passed with no results, as datasets
+        # without outputs always were. With require_output, it is an error.
         #
         # @return [Hash] { input:, actual_output:, status:, failures:, results:, duration_ms:, execution_error: }
-        def run_case(test_case, assertions, provider: nil)
+        def run_case(test_case, assertions, provider: nil, require_output: false)
           start = now_ms
-          test_case = test_case.with_output(call_provider(provider, test_case)) if provider
-          results = test_case.actual_output ? Assertions.evaluate_all(assertions, test_case) : {}
-          build_case(test_case, results, now_ms - start)
+          begin
+            test_case = test_case.with_output(call_provider(provider, test_case)) if provider
+          rescue StandardError => e
+            return build_case(test_case, {}, now_ms - start, error: [:provider, e.message])
+          end
+
+          if test_case.actual_output.nil?
+            error = [:output, 'no output to evaluate'] if require_output
+            return build_case(test_case, {}, now_ms - start, error:)
+          end
+
+          build_case(test_case, Assertions.evaluate_all(assertions, test_case), now_ms - start)
         rescue StandardError => e
-          build_case(test_case, {}, now_ms - start, provider_error: e)
+          build_case(test_case, {}, now_ms - start, error: [:assertions, e.message])
         end
 
         # Runs one test case several times and reduces the attempts with the
         # pass rule. The provider is called again for every attempt.
         #
         # @return [Hash] A run_case result plus :attempts and :sample
-        def run_sampled(test_case, assertions, provider: nil, repeat: 1, pass_rule: :all)
-          rule = Sampling.normalize_pass_rule(pass_rule)
-          raise ArgumentError, "repeat must be a positive Integer, got #{repeat.inspect}" unless repeat.is_a?(Integer) && repeat.positive?
+        def run_sampled(test_case, assertions, provider: nil, repeat: 1, pass_rule: :all, require_output: false)
+          validate_run_options!(repeat, pass_rule, 0, nil)
 
-          attempts = Array.new(repeat) { run_case(test_case, assertions, provider:) }
-          Sampling.reduce(attempts, rule)
+          attempts = Array.new(repeat) { run_case(test_case, assertions, provider:, require_output:) }
+          Sampling.reduce(attempts, pass_rule)
         end
 
         # Builds the results hash from case results.
@@ -109,8 +125,10 @@ module RubyLLM
         # @param group_by [String, Symbol, nil] Metadata field to group cases by
         # @param group_threshold [Float, nil] Minimum pass rate in each group
         # @return [Boolean]
-        # @raise [ArgumentError] when a case has no value for group_by
+        # @raise [ArgumentError] when a case has no value for group_by, or group_threshold comes without group_by
         def apply_gates(results, threshold: nil, strict: false, group_by: nil, group_threshold: nil)
+          raise ArgumentError, 'group_threshold requires group_by' if group_threshold && !group_by
+
           summary = results[:summary]
           passed = if strict
                      summary[:failed].zero?
@@ -133,8 +151,17 @@ module RubyLLM
 
         private
 
+        def validate_run_options!(repeat, pass_rule, offset, limit)
+          Sampling.normalize_pass_rule(pass_rule)
+          raise ArgumentError, "repeat must be a positive Integer, got #{repeat.inspect}" unless repeat.is_a?(Integer) && repeat.positive?
+          raise ArgumentError, "offset must be a non-negative Integer, got #{offset.inspect}" unless offset.is_a?(Integer) && offset >= 0
+          return if limit.nil? || (limit.is_a?(Integer) && limit >= 0)
+
+          raise ArgumentError, "limit must be a non-negative Integer, got #{limit.inspect}"
+        end
+
         def group_results(cases, field, threshold)
-          cases.group_by { |c| group_value(c, field) }.transform_values do |group|
+          cases.group_by { |c| group_value(c[:metadata], c[:input], field) }.transform_values do |group|
             passed = group.count { |c| c[:status] == :passed }
             rate = passed.to_f / group.length
             stats = { total: group.length, passed:, pass_rate: rate }
@@ -142,12 +169,12 @@ module RubyLLM
           end
         end
 
-        def group_value(test_case, field)
-          metadata = test_case[:metadata] || {}
-          value = metadata[field.to_s] || metadata[field.to_sym]
-          return value.to_s unless value.nil?
+        def group_value(metadata, input, field)
+          metadata ||= {}
+          key = [field.to_s, field.to_sym].find { |k| metadata.key?(k) }
+          return metadata[key].to_s if key && !metadata[key].nil?
 
-          raise ArgumentError, "Case #{test_case[:input].inspect} has no metadata #{field.to_s.inspect} to group by"
+          raise ArgumentError, "Case #{input.inspect} has no metadata #{field.to_s.inspect} to group by"
         end
 
         def map_cases(cases, concurrency, &)
@@ -168,10 +195,11 @@ module RubyLLM
           return provider.call(test_case) if provider.respond_to?(:call)
 
           mod, method = provider
-          mod.public_send(method, test_case)
+          mod.send(method, test_case)
         end
 
-        def build_case(test_case, results, duration_ms, provider_error: nil)
+        # error: [type, message] for a failure outside the assertion results
+        def build_case(test_case, results, duration_ms, error: nil)
           failures = results.filter_map do |type, (status, details)|
             case status
             when :pass then nil
@@ -179,7 +207,7 @@ module RubyLLM
             else [type, "error: #{one_line(details)}"]
             end
           end
-          failures << [:provider, "error: #{one_line(provider_error.message)}"] if provider_error
+          failures << [error.first, "error: #{one_line(error.last)}"] if error
 
           {
             input: test_case.input,
@@ -188,7 +216,7 @@ module RubyLLM
             failures:,
             results:,
             duration_ms:,
-            execution_error: !provider_error.nil? || results.any? { |_type, (status, _)| status == :error },
+            execution_error: !error.nil? || results.any? { |_type, (status, _)| status == :error },
             metadata: test_case.metadata
           }.compact
         end

@@ -46,6 +46,25 @@ RSpec.describe RubyLLM::Tribunal::Runner do
       expect(result[:status]).to eq(:passed)
     end
 
+    it 'calls a private module method, as the rake task always did' do
+      app = Module.new do
+        def self.reply(_test_case) = 'From a private method'
+        private_class_method :reply
+      end
+
+      result = described_class.run_case(test_case, [[:contains, { value: 'private' }]], provider: [app, :reply])
+
+      expect(result[:status]).to eq(:passed)
+    end
+
+    it 'labels an exception raised while evaluating as an assertions error' do
+      allow(RubyLLM::Tribunal::Assertions).to receive(:evaluate_all).and_raise('boom')
+
+      result = described_class.run_case(test_case, [[:contains, { value: 'x' }]])
+
+      expect(result).to include(status: :failed, execution_error: true, failures: [[:assertions, 'error: boom']])
+    end
+
     it 'records a provider exception as an execution error' do
       provider = ->(_tc) { raise 'timeout' }
 
@@ -60,6 +79,12 @@ RSpec.describe RubyLLM::Tribunal::Runner do
       result = described_class.run_case(no_output, [[:contains, { value: 'x' }]])
 
       expect(result).to include(status: :passed, results: {}, execution_error: false)
+    end
+
+    it 'fails a case without output when an output is required' do
+      result = described_class.run_case(test_case, [[:contains, { value: 'x' }]], provider: ->(_tc) {}, require_output: true)
+
+      expect(result).to include(status: :failed, execution_error: true, failures: [[:output, 'error: no output to evaluate']])
     end
   end
 
@@ -130,6 +155,19 @@ RSpec.describe RubyLLM::Tribunal::Runner do
       expect(results[:summary]).to include(group_by: :category, group_threshold: 0.8, threshold_passed: false)
     end
 
+    it 'groups a false value under "false"' do
+      results[:cases] << { input: 'flag', status: :passed, metadata: { 'category' => false } }
+
+      described_class.apply_gates(results, group_by: 'category')
+
+      expect(results[:groups]['false']).to eq(total: 1, passed: 1, pass_rate: 1.0)
+    end
+
+    it 'raises when group_threshold comes without group_by' do
+      expect { described_class.apply_gates(results, group_threshold: 0.8) }
+        .to raise_error(ArgumentError, 'group_threshold requires group_by')
+    end
+
     it 'raises when a case has no value for the field' do
       results[:cases] << { input: 'orphan', status: :passed }
 
@@ -168,6 +206,28 @@ RSpec.describe RubyLLM::Tribunal::Runner do
 
         expect(results[:cases].map { |c| c[:input] }).to eq(%w[a2 b1])
       end
+    end
+
+    it 'checks the group_by field before calling the provider' do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, 'cases.json')
+        File.write(path, JSON.generate([{ input: 'orphan', expected: { contains: 'x' } }]))
+        calls = 0
+        provider = lambda { |_tc|
+          calls += 1
+          'x'
+        }
+
+        expect { described_class.run([path], provider:, group_by: 'category', log: StringIO.new) }
+          .to raise_error(ArgumentError, /"orphan" has no metadata "category"/)
+        expect(calls).to eq(0)
+      end
+    end
+
+    it 'rejects invalid options before loading any file' do
+      expect { described_class.run(['missing.json'], limit: -1) }.to raise_error(ArgumentError, /limit/)
+      expect { described_class.run(['missing.json'], offset: '2') }.to raise_error(ArgumentError, /offset/)
+      expect { described_class.run(['missing.json'], pass_rule: :most) }.to raise_error(ArgumentError, /pass_rule|pass rule/i)
     end
 
     it 'keeps the case metadata in the results' do

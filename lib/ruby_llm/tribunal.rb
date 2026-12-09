@@ -97,7 +97,8 @@ module RubyLLM
       # Evaluates a test case several times and reduces the attempts with a
       # pass rule. With a block, the block is called for every attempt to
       # produce a fresh output; without one, the test case output is judged
-      # again, which measures the judge's own variation.
+      # again, which measures the judge's own variation. A missing output is
+      # an error.
       #
       # @param test_case [TestCase] The test case
       # @param assertions [Array, Hash] Assertions to run
@@ -114,10 +115,10 @@ module RubyLLM
       #   result[:status]             #=> :passed
       #   result[:sample][:pass_rate] #=> 0.8
       def sample(test_case, assertions, repeat: 3, pass_rule: :all, &block)
-        Runner.run_sampled(test_case, assertions, provider: block, repeat:, pass_rule:)
+        Runner.run_sampled(test_case, assertions, provider: block, repeat:, pass_rule:, require_output: true)
       end
 
-      # Returns available assertion types based on loaded dependencies.
+      # Returns the available assertion types.
       #
       # @return [Array<Symbol>] List of available assertion types
       def available_assertions
