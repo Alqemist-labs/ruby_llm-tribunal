@@ -119,7 +119,9 @@ module RubyLLM
           def groups_section(groups)
             return '' if groups.nil? || groups.empty?
 
-            rows = groups.map { |name, data| format_metric_row(name, data) }.join("\n")
+            rows = groups.map do |name, data|
+              format_metric_row(data[:gate_passed] == false ? "#{name} (below threshold)" : name, data)
+            end.join("\n")
 
             <<~HTML
               <div class="metrics">

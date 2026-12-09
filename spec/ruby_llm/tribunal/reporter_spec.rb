@@ -103,7 +103,8 @@ RSpec.describe RubyLLM::Tribunal::Reporter do
     it 'shows them in the HTML report, escaped' do
       output = described_class.format(detailed, :html)
 
-      expect(output).to include('Results by Group', '<div class="stat-label">Errors</div>', 'We ship &lt;worldwide&gt;')
+      expect(output).to include('Results by Group', 'returns (below threshold)', '<div class="stat-label">Errors</div>',
+                                'We ship &lt;worldwide&gt;')
     end
 
     it 'adds the output to failed JUnit test cases' do

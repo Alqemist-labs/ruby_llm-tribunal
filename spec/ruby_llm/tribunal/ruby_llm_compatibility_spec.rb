@@ -3,7 +3,7 @@
 # Tribunal talks to RubyLLM through a deliberately small surface: two module
 # methods and a handful of readers on what they return. The gemspec allows both
 # the 1.x and 2.x lines, so this pins that surface against whichever version is
-# actually installed — a rename upstream should fail here rather than at the
+# actually installed, so a rename upstream should fail here rather than at the
 # first judge run against a live provider.
 RSpec.describe 'RubyLLM integration surface' do
   describe 'RubyLLM.chat, used by Assertions::Judge' do
