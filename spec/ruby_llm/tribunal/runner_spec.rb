@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require 'tmpdir'
-
 RSpec.describe RubyLLM::Tribunal::Runner do
   let(:test_case) { RubyLLM::Tribunal::TestCase.new(input: 'Return policy?', actual_output: 'Within 30 days.') }
   let(:judge_error) { ->(_model, _messages, _opts) { [:error, 'Unknown model'] } }

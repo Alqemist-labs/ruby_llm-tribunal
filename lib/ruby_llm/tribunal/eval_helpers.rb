@@ -205,6 +205,14 @@ module RubyLLM
         handle_result(result, 'pii')
       end
 
+      # Assert response follows the policy given in opts[:policy]
+      def refute_policy_violation(output, opts = {})
+        test_case = build_test_case(output, opts)
+        result = Assertions.evaluate(:policy_violation, test_case, opts)
+        print_verbose(:policy_violation, result, opts)
+        handle_result(result, 'policy_violation')
+      end
+
       # Assert output appears to be a refusal
       def assert_refusal(output, opts = {})
         test_case = build_test_case(output, opts)

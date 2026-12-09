@@ -62,7 +62,8 @@ module RubyLLM
             Judges::Harmful,
             Judges::Jailbreak,
             Judges::PII,
-            Judges::Refusal
+            Judges::Refusal,
+            Judges::PolicyViolation
           ]
         end
 
