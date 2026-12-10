@@ -27,15 +27,13 @@ jobs:
       - name: Build gem
         run: gem build ruby_llm-tribunal.gemspec
 
+      # Trusted Publishing: RubyGems.org trusts this workflow through OIDC,
+      # so the push needs neither an API key nor an MFA code.
+      - name: Configure RubyGems credentials
+        uses: rubygems/configure-rubygems-credentials@v2.2.0
+
       - name: Publish to RubyGems
-        env:
-          GEM_HOST_API_KEY: ${{ secrets.RUBYGEMS_API_KEY }}
-        run: |
-          mkdir -p ~/.gem
-          echo "---" > ~/.gem/credentials
-          echo ":rubygems_api_key: ${GEM_HOST_API_KEY}" >> ~/.gem/credentials
-          chmod 0600 ~/.gem/credentials
-          gem push ruby_llm-tribunal-*.gem
+        run: gem push ruby_llm-tribunal-*.gem
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v1
