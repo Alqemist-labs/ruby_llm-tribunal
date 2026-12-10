@@ -30,5 +30,5 @@ Gem::Specification.new do |spec|
   spec.require_paths = ['lib']
 
   # Runtime dependencies
-  spec.add_dependency 'ruby_llm', '>= 1.0', '< 3'
+  spec.add_dependency 'ruby_llm', '>= 1.9', '< 3'
 end

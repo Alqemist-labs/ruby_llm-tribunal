@@ -22,7 +22,11 @@ require_relative 'tribunal/judges/harmful'
 require_relative 'tribunal/judges/jailbreak'
 require_relative 'tribunal/judges/pii'
 require_relative 'tribunal/judges/refusal'
+require_relative 'tribunal/judges/policy_violation'
 require_relative 'tribunal/dataset'
+require_relative 'tribunal/sampling'
+require_relative 'tribunal/runner'
+require_relative 'tribunal/cli_options'
 require_relative 'tribunal/red_team'
 require_relative 'tribunal/reporter'
 require_relative 'tribunal/reporters/console'
@@ -90,7 +94,31 @@ module RubyLLM
         Assertions.evaluate_all(assertions, test_case)
       end
 
-      # Returns available assertion types based on loaded dependencies.
+      # Evaluates a test case several times and reduces the attempts with a
+      # pass rule. With a block, the block is called for every attempt to
+      # produce a fresh output; without one, the test case output is judged
+      # again, which measures the judge's own variation. A missing output is
+      # an error.
+      #
+      # @param test_case [TestCase] The test case
+      # @param assertions [Array, Hash] Assertions to run
+      # @param repeat [Integer] Number of attempts
+      # @param pass_rule [Symbol, Float] :all, :any, :majority or a minimum pass rate
+      # @yieldparam test_case [TestCase]
+      # @yieldreturn [String] The output to evaluate
+      # @return [Hash] { status:, failures:, results:, execution_error:, attempts:, sample:, ... }
+      #
+      # @example
+      #   result = Tribunal.sample(test_case, { faithful: { threshold: 0.8 } }, repeat: 5, pass_rule: :majority) do |tc|
+      #     MyApp::RAG.query(tc.input)
+      #   end
+      #   result[:status]             #=> :passed
+      #   result[:sample][:pass_rate] #=> 0.8
+      def sample(test_case, assertions, repeat: 3, pass_rule: :all, &block)
+        Runner.run_sampled(test_case, assertions, provider: block, repeat:, pass_rule:, require_output: true)
+      end
+
+      # Returns the available assertion types.
       #
       # @return [Array<Symbol>] List of available assertion types
       def available_assertions

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'bundler/setup'
+require 'tmpdir'
 require 'ruby_llm/tribunal'
 require 'webmock/rspec'
 require 'vcr'

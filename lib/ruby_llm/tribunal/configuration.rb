@@ -6,7 +6,7 @@ module RubyLLM
     #
     # @example
     #   RubyLLM::Tribunal.configure do |config|
-    #     config.default_model = "anthropic:claude-3-5-haiku-latest"
+    #     config.default_model = "anthropic:claude-haiku-4-5"
     #     config.default_threshold = 0.8
     #     config.verbose = true
     #   end
@@ -27,11 +27,23 @@ module RubyLLM
       # @return [Array<Class>]
       attr_accessor :custom_judges
 
+      # Default embedding model for the similar assertion
+      # @return [String]
+      attr_accessor :embedding_model
+
+      # Ask the judge model for structured output (RubyLLM with_schema)
+      # instead of parsing JSON from its text. Off by default because not
+      # every model supports it.
+      # @return [Boolean]
+      attr_accessor :structured_output
+
       def initialize
-        @default_model = 'anthropic:claude-3-5-haiku-latest'
+        @default_model = 'anthropic:claude-haiku-4-5'
         @default_threshold = 0.8
         @verbose = false
         @custom_judges = []
+        @structured_output = false
+        @embedding_model = 'text-embedding-3-small'
       end
     end
   end

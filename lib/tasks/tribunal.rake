@@ -27,23 +27,12 @@ namespace :tribunal do
     strict = options[:strict] || false
     concurrency = options[:concurrency] || 1
 
-    start_time = Process.clock_gettime(Process::CLOCK_MONOTONIC, :millisecond)
-
-    results = files.flat_map { |file| load_and_run(file, provider, concurrency) }
-    aggregated = aggregate_results(results, start_time)
-
-    # Determine pass/fail based on threshold
-    passed = if strict
-               aggregated[:summary][:failed].zero?
-             elsif threshold
-               aggregated[:summary][:pass_rate] >= threshold
-             else
-               true
-             end
-
-    aggregated[:summary][:threshold_passed] = passed
-    aggregated[:summary][:threshold] = threshold
-    aggregated[:summary][:strict] = strict
+    aggregated = RubyLLM::Tribunal::Runner.run(
+      files, provider:, concurrency:, **options.slice(:repeat, :pass_rule, :offset, :limit, :group_by)
+    )
+    passed = RubyLLM::Tribunal::Runner.apply_gates(
+      aggregated, threshold:, strict:, **options.slice(:group_by, :group_threshold)
+    )
 
     formatted = RubyLLM::Tribunal::Reporter.format(aggregated, format)
 
@@ -83,26 +72,7 @@ namespace :tribunal do
   private
 
   def parse_options
-    options = {}
-    ARGV.each do |arg|
-      case arg
-      when /^--format=(.+)$/
-        options[:format] = Regexp.last_match(1)
-      when /^--output=(.+)$/
-        options[:output] = Regexp.last_match(1)
-      when /^--provider=(.+)$/
-        options[:provider] = Regexp.last_match(1)
-      when /^--threshold=(.+)$/
-        options[:threshold] = Regexp.last_match(1).to_f
-      when '--strict'
-        options[:strict] = true
-      when /^--concurrency=(.+)$/
-        options[:concurrency] = Regexp.last_match(1).to_i
-      when /^--files=(.+)$/
-        options[:files] = Regexp.last_match(1).split(',')
-      end
-    end
-    options
+    RubyLLM::Tribunal::CLIOptions.parse(ARGV)
   end
 
   def find_default_files
@@ -125,91 +95,6 @@ namespace :tribunal do
 
     mod = parts[0].split('::').reduce(Object) { |m, c| m.const_get(c) }
     [mod, parts[1].to_sym]
-  end
-
-  def load_and_run(path, provider, concurrency)
-    puts "Loading #{path}..."
-
-    cases = RubyLLM::Tribunal::Dataset.load_with_assertions(path)
-
-    if concurrency > 1
-      begin
-        require 'parallel'
-        Parallel.map(cases, in_threads: concurrency) do |test_case, assertions|
-          run_case(test_case, assertions, provider)
-        end
-      rescue LoadError
-        warn "Warning: 'parallel' gem not installed, falling back to sequential execution."
-        warn '  Install with: gem install parallel'
-        cases.map { |test_case, assertions| run_case(test_case, assertions, provider) }
-      end
-    else
-      cases.map { |test_case, assertions| run_case(test_case, assertions, provider) }
-    end
-  end
-
-  def run_case(test_case, assertions, provider)
-    start = Process.clock_gettime(Process::CLOCK_MONOTONIC, :millisecond)
-
-    if provider
-      mod, method = provider
-      output = mod.send(method, test_case)
-      test_case = test_case.with_output(output)
-    end
-
-    results = if test_case.actual_output
-                RubyLLM::Tribunal::Assertions.evaluate_all(assertions, test_case)
-              else
-                {}
-              end
-
-    duration = Process.clock_gettime(Process::CLOCK_MONOTONIC, :millisecond) - start
-
-    failures = results
-               .select { |_type, result| result.first == :fail }
-               .map { |type, (_status, details)| [type, details[:reason]] }
-
-    {
-      input: test_case.input,
-      status: failures.empty? ? :passed : :failed,
-      failures:,
-      results:,
-      duration_ms: duration
-    }
-  end
-
-  def aggregate_results(cases, start_time)
-    duration = Process.clock_gettime(Process::CLOCK_MONOTONIC, :millisecond) - start_time
-
-    passed = cases.count { |c| c[:status] == :passed }
-    failed = cases.count { |c| c[:status] == :failed }
-    total = cases.length
-
-    metrics = aggregate_metrics(cases)
-
-    {
-      summary: {
-        total:,
-        passed:,
-        failed:,
-        pass_rate: total.positive? ? passed.to_f / total : 0,
-        duration_ms: duration
-      },
-      metrics:,
-      cases:
-    }
-  end
-
-  def aggregate_metrics(cases)
-    cases
-      .flat_map { |c| c[:results].map { |type, result| [type, result.first == :pass] } }
-      .group_by(&:first)
-      .transform_values do |results|
-        {
-          passed: results.count { |_, passed| passed },
-          total: results.length
-        }
-      end
   end
 
   def create_dir(path)

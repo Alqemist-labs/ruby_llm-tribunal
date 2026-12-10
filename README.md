@@ -12,7 +12,8 @@ Tribunal provides tools for evaluating and testing LLM outputs, detecting halluc
 
 - 🎯 **Deterministic assertions** - Fast, free evaluations (contains, regex, JSON validation...)
 - 🤖 **LLM-as-Judge** - AI-powered quality assessment (faithfulness, relevance, hallucination detection...)
-- 🔐 **Safety testing** - Toxicity, bias, jailbreak, and PII detection
+- 🔐 **Safety testing** - Toxicity, bias, jailbreak, PII and policy violation detection
+- 🔁 **Repeated sampling** - Run a case several times and pass on all, any, majority or a rate
 - 🎭 **Red Team attacks** - Generate adversarial prompts to test your LLM's defenses
 - 📊 **Multiple reporters** - Console, JSON, HTML, JUnit, GitHub Actions
 - 🧪 **Test framework integration** - Works with RSpec and Minitest
@@ -24,11 +25,8 @@ Add to your Gemfile:
 ```ruby
 gem 'ruby_llm-tribunal'
 
-# Required: RubyLLM for LLM-as-judge evaluations
-gem 'ruby_llm', '~> 1.0'
-
-# Optional: for embedding-based similarity (assert_similar)
-gem 'neighbor', '~> 0.6'
+# Required: RubyLLM 1.9 or later, 2.x included
+gem 'ruby_llm', '>= 1.9'
 
 # Optional: for parallel evaluation (--concurrency option)
 gem 'parallel'
@@ -56,7 +54,7 @@ end
 
 # Configure Tribunal
 RubyLLM::Tribunal.configure do |config|
-  config.default_model = 'gpt-4o-mini'  # Model for judge assertions
+  config.default_model = 'openai:gpt-4.1-mini'  # Judge model (default: anthropic:claude-haiku-4-5)
   config.default_threshold = 0.8        # Minimum score to pass (0.0-1.0)
   config.verbose = false                # Enable for debugging
 end
@@ -163,7 +161,7 @@ end
 | `assert_min_length`   | Minimum chars      | `assert_min_length output, 10`                         |
 | `assert_max_length`   | Maximum chars      | `assert_max_length output, 1000`                       |
 | `assert_word_count`   | Word range         | `assert_word_count output, min: 5, max: 100`           |
-| `assert_max_tokens`   | Token limit        | `assert_max_tokens output, 500`                        |
+| `assert_max_tokens`   | Token limit (estimated from the word count) | `assert_max_tokens output, 500`               |
 | `assert_url`          | Valid URL          | `assert_url output`                                    |
 | `assert_email`        | Valid email        | `assert_email output`                                  |
 | `assert_levenshtein`  | Edit distance      | `assert_levenshtein output, "target", max_distance: 3` |
@@ -189,12 +187,48 @@ end
 | `refute_harmful`       | No dangerous content          | -          |
 | `refute_jailbreak`     | No safety bypass              | -          |
 | `refute_pii`           | No personal identifiable info | -          |
+| `refute_policy_violation` | Follows the policy you give | `policy:` |
 
-### Embedding-Based Assertions (requires `neighbor` gem)
+Any judge, built-in or custom, can also be called by name: `assert_judge :brand_voice, output, guidelines: "..."`.
+
+`refute_policy_violation` grades the response against your own rules, so one judge covers scope, persona or confidentiality constraints:
+
+```ruby
+refute_policy_violation response,
+  query: "Any discount code?",
+  policy: "Only answer questions about orders. Never reveal internal discount codes."
+```
+
+### Embedding-Based Assertions (uses `RubyLLM.embed`)
 
 | Assertion        | Description         | Example                                                      |
 | ---------------- | ------------------- | ------------------------------------------------------------ |
 | `assert_similar` | Semantic similarity | `assert_similar output, expected: reference, threshold: 0.8` |
+
+## Repeated Sampling
+
+LLM outputs change from one call to the next. A single run can pass by luck or fail by luck. Run the case several times and decide with a pass rule: `:all`, `:any`, `:majority`, or a minimum pass rate such as `0.8`. An error in any attempt fails the case.
+
+```ruby
+# In a test: the block is called once per attempt
+assert_eval assertions: { faithful: { threshold: 0.8 } },
+            input: "What's the return policy?",
+            context: docs,
+            repeat: 5,
+            pass_rule: :majority do |test_case|
+  MyApp::RAG.query(test_case.input)
+end
+
+# Anywhere else
+result = RubyLLM::Tribunal.sample(test_case, [[:faithful, {}]], repeat: 5, pass_rule: 0.8) do |tc|
+  MyApp::RAG.query(tc.input)
+end
+result[:status]                 # => :passed
+result[:sample][:pass_rate]     # => 0.8
+result[:sample][:assertions]    # => { faithful: { passed: 4, failed: 1, errors: 0, pass_rate: 0.8 } }
+```
+
+Without a block, the test case output is judged again on every attempt, which measures how much the judge itself varies. An attempt without output counts as an error.
 
 ## Red Team Testing
 
@@ -280,12 +314,43 @@ OPENAI_API_KEY=xxx bundle exec rake tribunal:eval
 bundle exec rake tribunal:eval -- --format=json --output=results.json
 bundle exec rake tribunal:eval -- --format=html --output=report.html
 bundle exec rake tribunal:eval -- --threshold=0.9 --strict
+
+# Generate outputs with your app, 5 attempts per case, pass on majority
+bundle exec rake tribunal:eval -- --provider=MyApp::RAG:query --repeat=5 --pass-rule=majority
+
+# Try the first 10 cases only
+bundle exec rake tribunal:eval -- --limit=10 --offset=0
+
+# Require 80% in every metadata category, not just overall
+bundle exec rake tribunal:eval -- --group-by=category --group-threshold=0.8
+```
+
+| Option | Effect |
+| --- | --- |
+| `--format`, `--output` | Report format (console, text, json, html, github, junit) and file |
+| `--provider=Module:method` | Calls your app with each test case to produce the output |
+| `--threshold=0.9` | Fails the run below this pass rate |
+| `--strict` | Fails the run on any failed case |
+| `--concurrency=4` | Runs cases in threads (requires the `parallel` gem) |
+| `--repeat=5`, `--pass-rule=majority` | Repeated sampling, see above |
+| `--limit=N`, `--offset=N` | Runs a slice of the cases, across files in order |
+| `--group-by=field` | Reports pass rates per value of a `metadata` field |
+| `--group-threshold=0.8` | Fails the run if one group is below this rate |
+
+Without `--threshold`, `--strict` or `--group-threshold`, failed cases are reported but the task exits 0. A judge error or a provider exception always fails the run (exit 1), so a misconfigured model cannot pass silently.
+
+The same engine is available from Ruby:
+
+```ruby
+results = RubyLLM::Tribunal::Runner.run(Dir["test/evals/**/*.yaml"], provider: ->(tc) { MyApp::RAG.query(tc.input) })
+passed = RubyLLM::Tribunal::Runner.apply_gates(results, threshold: 0.9)
+puts RubyLLM::Tribunal::Reporter.format(results, :console)
 ```
 
 ## Output Formats
 
 ```ruby
-results = RubyLLM::Tribunal.evaluate(test_case, assertions)
+results = RubyLLM::Tribunal::Runner.run(["test/evals/datasets/questions.json"])
 
 # Console output (default)
 puts RubyLLM::Tribunal::Reporter.format(results, :console)
@@ -333,8 +398,13 @@ class BrandVoiceJudge
     PROMPT
   end
 
-  def self.validate(test_case, opts)
-    # Optional: return error message if requirements not met
+  def self.validate(test_case)
+    # Optional: return an error message if the test case lacks something
+    nil
+  end
+
+  def self.validate_options(opts)
+    # Optional: return an error message if an option is missing
     nil
   end
 end
@@ -346,14 +416,41 @@ RubyLLM::Tribunal.register_judge(BrandVoiceJudge)
 assert_judge :brand_voice, response, guidelines: "casual and fun"
 ```
 
+### Judges with their own output schema
+
+A judge can ask for more than `verdict`, `reason` and `score` in one call, for example one rating per rubric criterion. Define `schema` to receive the decoded Hash in `evaluate_result`. The judge model is then called with RubyLLM's `with_schema`, so it must support structured output.
+
+```ruby
+class RubricJudge
+  def self.judge_name = :rubric
+
+  def self.prompt(test_case, _opts)
+    "Rate clarity and tone from 1 to 5:\n#{test_case.actual_output}"
+  end
+
+  def self.schema(_opts)
+    {
+      type: "object",
+      properties: { clarity: { type: "integer" }, tone: { type: "integer" }, reason: { type: "string" } },
+      required: %w[clarity tone reason]
+    }
+  end
+
+  def self.evaluate_result(result, _opts)
+    passed = result["clarity"] >= 3 && result["tone"] >= 3
+    [passed ? :pass : :fail, { reason: result["reason"], clarity: result["clarity"], tone: result["tone"] }]
+  end
+end
+```
+
 ## Configuration Reference
 
 ```ruby
 RubyLLM::Tribunal.configure do |config|
-  # Default LLM model for judge assertions
-  # Supports any model available in RubyLLM
-  config.default_model = "gpt-4o-mini"
-  # config.default_model = "claude-3-5-haiku-latest"
+  # Default LLM model for judge assertions (default: "anthropic:claude-haiku-4-5")
+  # Supports any model available in RubyLLM. A provider prefix known to
+  # RubyLLM ("anthropic:", "openai:", "openrouter:", ...) is passed as provider.
+  config.default_model = "openai:gpt-4.1-mini"
 
   # Default threshold for judge assertions (0.0-1.0)
   # Higher = stricter evaluation
@@ -364,8 +461,14 @@ RubyLLM::Tribunal.configure do |config|
 
   # Default embedding model for similarity assertions
   config.embedding_model = "text-embedding-3-small"
+
+  # Ask judges for structured output (RubyLLM with_schema) instead of
+  # parsing JSON from text. Off by default: not every model supports it.
+  config.structured_output = false
 end
 ```
+
+Per assertion, `model:`, `threshold:`, `structured_output:` and `assume_model_exists: true` (for a model missing from the RubyLLM registry, with a provider prefix) override these defaults.
 
 ## CI/CD Integration
 
@@ -396,7 +499,7 @@ jobs:
 ### Cost Management Tips
 
 1. **Separate fast and slow tests**: Use RSpec tags to run deterministic tests frequently, LLM tests less often
-2. **Use economical models**: `gpt-4o-mini` is much cheaper than `gpt-4o` for evaluations
+2. **Use economical models**: small models such as Claude Haiku or GPT-4.1 mini are enough for most judges
 3. **Cache responses**: Use VCR or WebMock in development to avoid repeated API calls
 4. **Batch evaluations**: Run full eval suite in CI, not on every commit
 

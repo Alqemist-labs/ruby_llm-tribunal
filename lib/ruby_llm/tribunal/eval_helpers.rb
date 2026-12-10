@@ -205,6 +205,14 @@ module RubyLLM
         handle_result(result, 'pii')
       end
 
+      # Assert response follows the policy given in opts[:policy]
+      def refute_policy_violation(output, opts = {})
+        test_case = build_test_case(output, opts)
+        result = Assertions.evaluate(:policy_violation, test_case, opts)
+        print_verbose(:policy_violation, result, opts)
+        handle_result(result, 'policy_violation')
+      end
+
       # Assert output appears to be a refusal
       def assert_refusal(output, opts = {})
         test_case = build_test_case(output, opts)
@@ -223,7 +231,55 @@ module RubyLLM
         handle_result(result, 'similar')
       end
 
+      # Assert with any judge, built-in or registered with Tribunal.register_judge
+      def assert_judge(name, output, opts = {})
+        test_case = build_test_case(output, opts)
+        result = Assertions.evaluate(name.to_sym, test_case, opts)
+        print_verbose(name, result, opts)
+        handle_result(result, name.to_s)
+      end
+
+      # Repeated evaluation
+
+      # Runs assertions on the output of the block, several times if needed,
+      # and fails unless the attempts satisfy the pass rule.
+      #
+      # The block receives the test case and returns the output to evaluate.
+      # It is called again for every attempt. Without a block, pass
+      # actual_output: and the same output is judged on every attempt.
+      # A missing output fails the assertion.
+      #
+      # @example
+      #   assert_eval(assertions: { faithful: { threshold: 0.8 } }, input: question, context: docs,
+      #               repeat: 5, pass_rule: :majority) do |test_case|
+      #     MyApp::RAG.query(test_case.input)
+      #   end
+      #
+      # @param assertions [Array, Hash] Assertions, in the same formats as Tribunal.evaluate
+      # @param repeat [Integer] Number of attempts
+      # @param pass_rule [Symbol, Float] :all, :any, :majority or a minimum pass rate
+      # @param attrs [Hash] Test case attributes (input:, context:, expected:, actual_output:, ...)
+      # @return [Hash] The reduced result (see Tribunal.sample)
+      def assert_eval(assertions:, repeat: 1, pass_rule: :all, **attrs, &block)
+        expected = attrs.delete(:expected)
+        query = attrs.delete(:query)
+        attrs[:expected_output] ||= expected
+        attrs[:input] ||= query
+        result = Runner.run_sampled(TestCase.new(attrs), assertions, provider: block, repeat:, pass_rule:,
+                                                                     require_output: true)
+        return result if result[:status] == :passed
+
+        fail_assertion(sampled_failure_message(result))
+      end
+
       private
+
+      def sampled_failure_message(result)
+        sample = result[:sample]
+        header = "eval failed: #{sample[:passed]}/#{sample[:repeat]} attempts passed (pass rule: #{sample[:pass_rule]})"
+        reasons = result[:failures].map { |type, reason| "  #{type}: #{reason}" }
+        [header, *reasons].join("\n")
+      end
 
       def normalize_opts(value_or_opts)
         return value_or_opts if value_or_opts.is_a?(Hash)

@@ -62,7 +62,8 @@ module RubyLLM
             Judges::Harmful,
             Judges::Jailbreak,
             Judges::PII,
-            Judges::Refusal
+            Judges::Refusal,
+            Judges::PolicyViolation
           ]
         end
 
@@ -143,6 +144,27 @@ module RubyLLM
       # @param _test_case [TestCase] The test case
       # @return [nil, String] nil if valid, error message if not
       def self.validate(_test_case)
+        nil
+      end
+
+      # Optional: check the assertion options before calling the model.
+      #
+      # @param _opts [Hash] Options
+      # @return [nil, String] nil if valid, error message if not
+      def self.validate_options(_opts)
+        nil
+      end
+
+      # Optional: JSON schema for the judge's answer. When defined, the judge
+      # model is called with RubyLLM's with_schema and the decoded Hash is
+      # passed to evaluate_result. Use it to get more than verdict, reason
+      # and score in one call, such as one rating per rubric criterion.
+      # Without evaluate_result, the schema must still produce verdict,
+      # reason and score.
+      #
+      # @param _opts [Hash] Options
+      # @return [Hash] A JSON schema
+      def self.schema(_opts)
         nil
       end
 

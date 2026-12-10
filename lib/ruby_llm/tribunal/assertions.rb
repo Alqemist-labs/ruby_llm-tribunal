@@ -7,7 +7,7 @@ module RubyLLM
     # Routes assertions to the appropriate implementation:
     # - Deterministic: `contains`, `regex`, `is_json`, etc.
     # - Judge (requires ruby_llm): `faithful`, `relevant`, etc.
-    # - Embedding (requires neighbor): `similar`
+    # - Embedding (uses RubyLLM.embed): `similar`
     module Assertions
       DETERMINISTIC_ASSERTIONS = %i[
         contains
@@ -70,24 +70,11 @@ module RubyLLM
           results.all? { |_type, result| result.first == :pass }
         end
 
-        # Returns list of available assertion types based on loaded dependencies.
+        # Returns the list of available assertion types.
         #
         # @return [Array<Symbol>] Available assertion types
         def available
-          base = DETERMINISTIC_ASSERTIONS.dup
-
-          # Add judge assertions
-          base.concat(Tribunal::Judge.all_judge_names)
-
-          # Add embedding assertions if neighbor is available
-          begin
-            require 'neighbor'
-            base.concat(EMBEDDING_ASSERTIONS)
-          rescue LoadError
-            # neighbor not available
-          end
-
-          base
+          DETERMINISTIC_ASSERTIONS + Tribunal::Judge.all_judge_names + EMBEDDING_ASSERTIONS
         end
 
         private
@@ -122,17 +109,6 @@ module RubyLLM
         end
 
         def evaluate_embedding(_type, test_case, opts)
-          begin
-            require 'neighbor'
-          rescue LoadError
-            raise Error, <<~MSG
-              Embedding similarity requires the 'neighbor' gem.
-
-              Add to your Gemfile:
-                gem 'neighbor', '~> 0.4'
-            MSG
-          end
-
           Embedding.evaluate(test_case, opts)
         end
       end

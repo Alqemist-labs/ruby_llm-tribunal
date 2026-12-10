@@ -75,6 +75,43 @@ RSpec.describe RubyLLM::Tribunal::Reporter do
     end
   end
 
+  describe 'errors, groups and outputs' do
+    let(:detailed) do
+      results.merge(
+        summary: results[:summary].merge(errors: 1),
+        groups: { 'returns' => { total: 2, passed: 1, pass_rate: 0.5, gate_passed: false } },
+        cases: [{ input: 'Test 2', actual_output: 'We ship <worldwide>', status: :failed,
+                  failures: [[:faithful, 'error: timeout']], results: {}, duration_ms: 200 }]
+      )
+    end
+
+    it 'shows them in the console and text reports' do
+      %i[console text].each do |format|
+        output = described_class.format(detailed, format)
+
+        expect(output).to include('Errors:    1', 'Results by Group', 'returns', 'below threshold')
+        expect(output).to include('output: "We ship <worldwide>"')
+      end
+    end
+
+    it 'leaves them out when absent' do
+      output = described_class.format(results, :console)
+
+      expect(output).not_to include('Errors:', 'Results by Group')
+    end
+
+    it 'shows them in the HTML report, escaped' do
+      output = described_class.format(detailed, :html)
+
+      expect(output).to include('Results by Group', 'returns (below threshold)', '<div class="stat-label">Errors</div>',
+                                'We ship &lt;worldwide&gt;')
+    end
+
+    it 'adds the output to failed JUnit test cases' do
+      expect(described_class.format(detailed, :junit)).to include('<system-out>We ship &lt;worldwide&gt;</system-out>')
+    end
+  end
+
   describe '.available_formats' do
     it 'returns available formats' do
       formats = described_class.available_formats

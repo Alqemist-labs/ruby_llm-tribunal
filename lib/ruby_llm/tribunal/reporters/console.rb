@@ -11,9 +11,10 @@ module RubyLLM
               header,
               summary_section(results[:summary]),
               metrics_section(results[:metrics]),
+              groups_section(results[:groups]),
               failures_section(results[:cases]),
               footer(results[:summary])
-            ].join("\n")
+            ].compact.join("\n")
           end
 
           private
@@ -33,8 +34,27 @@ module RubyLLM
                 Total:     #{summary[:total]} test cases
                 Passed:    #{summary[:passed]} (#{(summary[:pass_rate] * 100).round}%)
                 Failed:    #{summary[:failed]}
-                Duration:  #{format_duration(summary[:duration_ms])}
+              #{errors_line(summary)}  Duration:  #{format_duration(summary[:duration_ms])}
             SUMMARY
+          end
+
+          def errors_line(summary)
+            summary[:errors].to_i.positive? ? "  Errors:    #{summary[:errors]}\n" : ''
+          end
+
+          def groups_section(groups)
+            return if groups.nil? || groups.empty?
+
+            rows = groups.map do |name, data|
+              gate = { true => '   passed', false => '   below threshold' }.fetch(data[:gate_passed], '')
+              "  #{pad(name, 14)} #{data[:passed]}/#{data[:total]} passed   #{(data[:pass_rate] * 100).round}%#{gate}"
+            end.join("\n")
+
+            <<~GROUPS
+              Results by Group
+              ───────────────────────────────────────────────────────────────
+              #{rows}
+            GROUPS
           end
 
           def metrics_section(metrics)
@@ -72,7 +92,9 @@ module RubyLLM
             input = test_case[:input].to_s[0, 50]
             reasons = test_case[:failures].map do |type, reason|
               "     ├─ #{type}: #{reason}"
-            end.join("\n")
+            end
+            reasons.unshift("     ├─ output: #{test_case[:actual_output].to_s[0, 80].inspect}") if test_case[:actual_output]
+            reasons = reasons.join("\n")
 
             <<~ROW
                 #{idx}. "#{input}"

@@ -1,0 +1,6 @@
+# frozen_string_literal: true
+
+# Runs the suite against the oldest RubyLLM release the gemspec allows.
+eval_gemfile File.expand_path('../Gemfile', __dir__)
+
+gem 'ruby_llm', '~> 1.9.0'
